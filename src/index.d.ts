@@ -61,6 +61,7 @@ export interface RawTile {
 export default class GeoJSONVT {
     constructor(data: GeoJSON, options?: Options);
     options: Readonly<Required<Options>>;
+    readonly generation: number;
     tileCoords: TileCoord[];
     getTile(z: number | string, x: number | string, y: number | string): LegacyTile | null;
     getTileRaw(z: number | string, x: number | string, y: number | string): RawTile | null;

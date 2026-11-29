@@ -83,6 +83,7 @@ export interface Tile {
     x: number;
     y: number;
     z: number;
+    gen?: number;
     minX: number;
     minY: number;
     maxX: number;

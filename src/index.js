@@ -28,6 +28,8 @@ export default class GeoJSONVT {
         /** @type {InternalOptions} */
         const opts = this.options = Object.assign(Object.create(defaultOptions), options);
 
+        this.generation = 1;
+
         const debug = opts.debug;
 
         if (debug) console.time('preprocess data');
@@ -105,6 +107,7 @@ export default class GeoJSONVT {
                 if (debug > 1) console.time('creation');
 
                 tile = this.tiles[id] = createTile(features, z, x, y, options);
+                tile.gen = this.generation;
                 this.tileCoords.push({z, x, y});
                 this.stats[z] = (this.stats[z] || 0) + 1;
                 this.total++;
@@ -227,7 +230,7 @@ export default class GeoJSONVT {
             parent = this.tiles[toID(z0, x0, y0)];
         }
 
-        if (!parent || !parent.source) return null;
+        if (!parent || !parent.source || parent.gen !== this.generation) return null;
 
         // if we found a parent tile containing the original geometry, we can drill down from it
         if (debug > 1) {
