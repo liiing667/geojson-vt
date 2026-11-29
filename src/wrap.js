@@ -17,8 +17,8 @@ export default function wrap(features, options) {
     const w0 = -O * S;
     const w1 = (1 - O) * S;
     let merged = features;
-    const left  = clip(features, w0 - S - buf, w0 + buf, 0, w0 - S, w1 + S, options); // left world copy
-    const right = clip(features, w1 - buf,     w1 + S + buf, 0, w0 - S, w1 + S, options); // right world copy
+    const left  = clip(features, w0 - S - buf, w0 + buf, 0, w0 - S, w1 + S, options, true); // left world copy
+    const right = clip(features, w1 - buf,     w1 + S + buf, 0, w0 - S, w1 + S, options, true); // right world copy
 
     if (left || right) {
         merged = clip(features, w0 - buf, w1 + buf, 0, w0 - S, w1 + S, options) || []; // center world copy

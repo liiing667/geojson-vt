@@ -16,7 +16,7 @@ import {createFeature, POINT, LINE, POLYGON, SINGLE_POINT, KEEP_Z} from './featu
  * minAll, maxAll: storage-space bbox bounds across all features
  */
 /** @param {AnyFeature[]} features @param {number} k1 @param {number} k2 @param {0|1} axis @param {number} minAll @param {number} maxAll @param {Options} options @returns {AnyFeature[]|null} */
-export default function clip(features, k1, k2, axis, minAll, maxAll, options) {
+export default function clip(features, k1, k2, axis, minAll, maxAll, options, wrapMode) {
     if (minAll >= k1 && maxAll < k2) return features; // trivial accept
     if (maxAll < k1 || minAll >= k2) return null;     // trivial reject
 
@@ -62,7 +62,7 @@ export default function clip(features, k1, k2, axis, minAll, maxAll, options) {
             clipPoint(geometry, k1, k2, axis, feature, clipped, CoordArray);
             continue;
         }
-        clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray);
+        clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray, wrapMode);
     }
 
     if (clipped === null) return features; // every feature trivially accepted
@@ -89,16 +89,30 @@ function clipPoint(geometry, k1, k2, axis, feature, clipped, CoordArray) {
     clipped.push(createFeature(feature.id, POINT, out, feature.tags));
 }
 
-/** @param {CoordArray} geometry @param {1|2|3} type @param {number} k1 @param {number} k2 @param {0|1} axis @param {Feature} feature @param {AnyFeature[]} clipped @param {boolean} isMetrics @param {CoordArrayCtor} CoordArray */
-function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray) {
+/** @param {CoordArray} geometry @param {1|2|3} type @param {number} k1 @param {number} k2 @param {0|1} axis @param {Feature} feature @param {AnyFeature[]} clipped @param {boolean} isMetrics @param {CoordArrayCtor} CoordArray @param {boolean} [wrapMode] */
+function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray, wrapMode) {
     const isPolygon = type === POLYGON;
 
     // Two passes: precount the exact output size, then allocate once and write all rings/slices into a
     // single inline-header buffer.
+    // In wrap mode, polygon hole rings that lie entirely outside the clip region are preserved verbatim
+    // so that after the subsequent world shift the hole relationship stays intact.
     let total = 0;
+    /** @type {boolean[]|null} */
+    const ringWritten = wrapMode && isPolygon ? [] : null;
     for (let i = 0; i < geometry.length;) {
+        const ringSize = geometry[i + 1];
+        const isHole = isPolygon && ringSize < 0;
         const coordsEnd = i + 2 + geometry[i] * 3;
-        total += countClipRing(geometry, i + 2, coordsEnd, k1, k2, axis, isPolygon);
+        const ringTotal = countClipRing(geometry, i + 2, coordsEnd, k1, k2, axis, isPolygon);
+        if (wrapMode && isPolygon && isHole && ringTotal === 0) {
+            // hole entirely outside clip region — preserve it verbatim
+            total += geometry[i] * 3 + 2;
+            if (ringWritten) ringWritten.push(false);
+        } else {
+            total += ringTotal;
+            if (ringWritten) ringWritten.push(ringTotal > 0);
+        }
         i = coordsEnd;
     }
     if (total === 0) return;
@@ -112,9 +126,21 @@ function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isM
     // line-metrics mode collects a (start, end) pair per emitted slice; such features always have a single ring
     const metrics = isMetrics && type === LINE ? /** @type {number[]} */ ([]) : null;
     let w = 0;
+    let ringIdx = 0;
     for (let i = 0; i < geometry.length;) {
         const coordsEnd = i + 2 + geometry[i] * 3;
-        w = clipRing(geometry, i + 2, coordsEnd, geometry[i + 1], out, w, k1, k2, axis, isPolygon, round, metrics, feature.start || 0);
+        const ringSize = geometry[i + 1];
+        if (wrapMode && isPolygon && ringSize < 0 && ringWritten && !ringWritten[ringIdx]) {
+            // hole was entirely outside clip region — copy verbatim (pre-counted above)
+            const ringLen = geometry[i];
+            out[w] = ringLen;
+            out[w + 1] = ringSize;
+            w += 2;
+            for (let j = i + 2; j < coordsEnd; j++) out[w++] = geometry[j];
+        } else {
+            w = clipRing(geometry, i + 2, coordsEnd, ringSize, out, w, k1, k2, axis, isPolygon, round, metrics, feature.start || 0);
+        }
+        ringIdx++;
         i = coordsEnd;
     }
 

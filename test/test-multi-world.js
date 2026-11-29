@@ -79,3 +79,75 @@ test('simplify features past lng ±360 from their true coords (#196)', () => {
     assert.deepEqual(tileLngs(new GeoJSONVT(line, glOptions), 8192), [[-10, 10]]);
     assertMatchesFloat64(line);
 });
+
+// Polygon with a hole where the outer ring crosses the left world boundary
+// but the hole is entirely inside the center region. After wrapping, the
+// left world copy must retain the hole so that the inner area renders as
+// transparent rather than filled with the outer-ring colour.
+test('wrap preserves polygon holes when outer ring spans clip boundary', () => {
+    const polygon = {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+            type: 'Polygon',
+            coordinates: [
+                [[-185, -10], [-170, -10], [-170, 10], [-185, 10], [-185, -10]],
+                [[-172, -5], [-168, -5], [-168, 5], [-172, 5], [-172, -5]]
+            ]
+        }
+    };
+
+    // indexMaxZoom: 1 so z=0 tile keeps .source with the wrapped features
+    const vt = new GeoJSONVT(polygon, {indexMaxZoom: 1});
+    const z0id = vt.tileCoords.findIndex(c => c.z === 0);
+    const tile = vt.tiles[Object.keys(vt.tiles)[z0id]];
+
+    // Walk the wrapped source features — every polygon must have exactly
+    // two rings (outer + hole), whether it's the centre copy or a shifted copy.
+    const source = tile && tile.source;
+    assert.ok(source, 'z=0 tile must have source features');
+    const polys = source.filter(f => f.type === 3);
+    assert.ok(polys.length >= 1, 'expected at least one polygon in source');
+
+    for (const f of polys) {
+        let rings = 0;
+        for (let i = 0; i < f.geometry.length;) {
+            rings++;
+            i += 2 + f.geometry[i] * 3;
+        }
+        assert.equal(rings, 2,
+            `polygon must have outer ring + hole, got ${rings} ring(s)`);
+    }
+});
+
+// Symmetric case: polygon hole near the right world boundary (positive lng).
+test('wrap preserves polygon holes near the right world boundary', () => {
+    const polygon = {
+        type: 'Feature',
+        properties: {},
+        geometry: {
+            type: 'Polygon',
+            coordinates: [
+                [[170, -10], [185, -10], [185, 10], [170, 10], [170, -10]],
+                [[172, -5], [168, -5], [168, 5], [172, 5], [172, -5]]
+            ]
+        }
+    };
+
+    const vt = new GeoJSONVT(polygon, {indexMaxZoom: 1});
+    const z0id = vt.tileCoords.findIndex(c => c.z === 0);
+    const tile = vt.tiles[Object.keys(vt.tiles)[z0id]];
+    const source = tile && tile.source;
+    assert.ok(source, 'z=0 tile must have source features');
+    const polys = source.filter(f => f.type === 3);
+
+    for (const f of polys) {
+        let rings = 0;
+        for (let i = 0; i < f.geometry.length;) {
+            rings++;
+            i += 2 + f.geometry[i] * 3;
+        }
+        assert.equal(rings, 2,
+            `polygon must have outer ring + hole, got ${rings} ring(s)`);
+    }
+});
