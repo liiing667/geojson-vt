@@ -155,17 +155,20 @@ export default class GeoJSONVT {
             let tr = null;
             let br = null;
 
-            const left  = clip(features, xc - b, xc + step / 2 + b, 0, tile.minX, tile.maxX, options);
-            const right = clip(features, xc + step / 2 - b, xc + step + b, 0, tile.minX, tile.maxX, options);
+            const xSeam = xc + step / 2;
+            const ySeamL = yc + step / 2;
+            const left  = clip(features, xc - b, xc + step / 2 + b, 0, tile.minX, tile.maxX, options, undefined, xSeam);
+            const right = clip(features, xc + step / 2 - b, xc + step + b, 0, tile.minX, tile.maxX, options, xSeam, undefined);
 
             if (left) {
-                tl = clip(left, yc - b, yc + step / 2 + b, 1, tile.minY, tile.maxY, options);
-                bl = clip(left, yc + step / 2 - b, yc + step + b, 1, tile.minY, tile.maxY, options);
+                tl = clip(left, yc - b, yc + step / 2 + b, 1, tile.minY, tile.maxY, options, undefined, ySeamL);
+                bl = clip(left, yc + step / 2 - b, yc + step + b, 1, tile.minY, tile.maxY, options, ySeamL, undefined);
             }
 
             if (right) {
-                tr = clip(right, yc - b, yc + step / 2 + b, 1, tile.minY, tile.maxY, options);
-                br = clip(right, yc + step / 2 - b, yc + step + b, 1, tile.minY, tile.maxY, options);
+                const ySeamR = yc + step / 2;
+                tr = clip(right, yc - b, yc + step / 2 + b, 1, tile.minY, tile.maxY, options, undefined, ySeamR);
+                br = clip(right, yc + step / 2 - b, yc + step + b, 1, tile.minY, tile.maxY, options, ySeamR, undefined);
             }
 
             if (debug > 1) console.timeEnd('clipping');

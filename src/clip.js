@@ -16,7 +16,7 @@ import {createFeature, POINT, LINE, POLYGON, SINGLE_POINT, KEEP_Z} from './featu
  * minAll, maxAll: storage-space bbox bounds across all features
  */
 /** @param {AnyFeature[]} features @param {number} k1 @param {number} k2 @param {0|1} axis @param {number} minAll @param {number} maxAll @param {Options} options @returns {AnyFeature[]|null} */
-export default function clip(features, k1, k2, axis, minAll, maxAll, options) {
+export default function clip(features, k1, k2, axis, minAll, maxAll, options, metricK1, metricK2) {
     if (minAll >= k1 && maxAll < k2) return features; // trivial accept
     if (maxAll < k1 || minAll >= k2) return null;     // trivial reject
 
@@ -62,7 +62,7 @@ export default function clip(features, k1, k2, axis, minAll, maxAll, options) {
             clipPoint(geometry, k1, k2, axis, feature, clipped, CoordArray);
             continue;
         }
-        clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray);
+        clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray, metricK1, metricK2);
     }
 
     if (clipped === null) return features; // every feature trivially accepted
@@ -90,7 +90,7 @@ function clipPoint(geometry, k1, k2, axis, feature, clipped, CoordArray) {
 }
 
 /** @param {CoordArray} geometry @param {1|2|3} type @param {number} k1 @param {number} k2 @param {0|1} axis @param {Feature} feature @param {AnyFeature[]} clipped @param {boolean} isMetrics @param {CoordArrayCtor} CoordArray */
-function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray) {
+function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isMetrics, CoordArray, metricK1, metricK2) {
     const isPolygon = type === POLYGON;
 
     // Two passes: precount the exact output size, then allocate once and write all rings/slices into a
@@ -114,7 +114,7 @@ function clipLinesOrPolygons(geometry, type, k1, k2, axis, feature, clipped, isM
     let w = 0;
     for (let i = 0; i < geometry.length;) {
         const coordsEnd = i + 2 + geometry[i] * 3;
-        w = clipRing(geometry, i + 2, coordsEnd, geometry[i + 1], out, w, k1, k2, axis, isPolygon, round, metrics, feature.start || 0);
+        w = clipRing(geometry, i + 2, coordsEnd, geometry[i + 1], out, w, k1, k2, axis, isPolygon, round, metrics, feature.start || 0, metricK1, metricK2);
         i = coordsEnd;
     }
 
@@ -190,7 +190,7 @@ function countClipRing(geom, coords0, coordsEnd, k1, k2, axis, isPolygon) {
 // position `w`. For polygons: at most one output ring per input ring; for linestrings: any number. Returns `w`.
 // In line-metrics mode `metrics` receives a (start, end) pair per emitted slice, measured from `start`.
 /** @param {CoordArray} geom @param {number} coords0 @param {number} coordsEnd @param {number} ringSize @param {CoordArray} out @param {number} w @param {number} k1 @param {number} k2 @param {0|1} axis @param {boolean} isPolygon @param {boolean} round @param {number[]|null} metrics @param {number} start */
-function clipRing(geom, coords0, coordsEnd, ringSize, out, w, k1, k2, axis, isPolygon, round, metrics, start) {
+function clipRing(geom, coords0, coordsEnd, ringSize, out, w, k1, k2, axis, isPolygon, round, metrics, start, metricK1, metricK2) {
     const trackMetrics = metrics !== null;
     let headerIdx = w;
     out[w]     = 0;        // ringLen, backfilled below
@@ -200,7 +200,8 @@ function clipRing(geom, coords0, coordsEnd, ringSize, out, w, k1, k2, axis, isPo
 
     let len = start;
     let sliceMetricStart = len;
-    let segLen = 0, t = 0;
+    let segLen = 0, t = 0, tMetric = 0;
+    let metricStarted = false;
 
     for (let i = coords0; i < coordsEnd - 3; i += 3) {
         const ax = geom[i];
@@ -218,37 +219,63 @@ function clipRing(geom, coords0, coordsEnd, ringSize, out, w, k1, k2, axis, isPo
             // ---|-->  | (line enters the clip region from the left)
             if (b >= k1) {
                 t = intersect(out, w, ax, ay, bx, by, k1, axis, round); w += 3;
-                if (trackMetrics) sliceMetricStart = len + segLen * t;
+                if (trackMetrics) {
+                    tMetric = (metricK1 !== undefined) ? ((axis === 0 ? (metricK1 - ax) : (metricK1 - ay)) / (axis === 0 ? (bx - ax) : (by - ay))) : t;
+                    sliceMetricStart = len + segLen * tMetric;
+                    metricStarted = true;
+                }
             }
         } else if (a > k2) {
             // |  <--|--- (line enters the clip region from the right)
             if (b <= k2) {
                 t = intersect(out, w, ax, ay, bx, by, k2, axis, round); w += 3;
-                if (trackMetrics) sliceMetricStart = len + segLen * t;
+                if (trackMetrics) {
+                    tMetric = (metricK2 !== undefined) ? ((axis === 0 ? (metricK2 - ax) : (metricK2 - ay)) / (axis === 0 ? (bx - ax) : (by - ay))) : t;
+                    sliceMetricStart = len + segLen * tMetric;
+                    metricStarted = true;
+                }
             }
         } else {
             out[w]     = ax;
             out[w + 1] = ay;
             out[w + 2] = az;
             w += 3;
+            if (trackMetrics && !metricStarted && metricK1 !== undefined) {
+                const delta = axis === 0 ? (bx - ax) : (by - ay);
+                const toMetric = axis === 0 ? (metricK1 - ax) : (metricK1 - ay);
+                const toK1 = axis === 0 ? (k1 - ax) : (k1 - ay);
+                if (delta !== 0 && toMetric * delta > 0 && Math.abs(toMetric) < Math.abs(delta)
+                    && Math.abs(toK1) < Math.abs(/** @type {number} */ (metricK1) - k1)) {
+                    sliceMetricStart = len + segLen * Math.abs(toMetric / delta);
+                    metricStarted = true;
+                }
+            }
+            metricStarted = true;
         }
         if (b < k1 && a >= k1) {
             // <--|---  | or <--|-----|--- (line exits the clip region on the left)
             t = intersect(out, w, ax, ay, bx, by, k1, axis, round); w += 3;
+            if (trackMetrics) {
+                tMetric = (metricK1 !== undefined) ? ((axis === 0 ? (metricK1 - ax) : (metricK1 - ay)) / (axis === 0 ? (bx - ax) : (by - ay))) : t;
+            }
             exited = true;
         }
         if (b > k2 && a <= k2) {
             // |  ---|--> or ---|-----|--> (line exits the clip region on the right)
             t = intersect(out, w, ax, ay, bx, by, k2, axis, round); w += 3;
+            if (trackMetrics) {
+                tMetric = (metricK2 !== undefined) ? ((axis === 0 ? (metricK2 - ax) : (metricK2 - ay)) / (axis === 0 ? (bx - ax) : (by - ay))) : t;
+            }
             exited = true;
         }
 
         if (!isPolygon && exited) {
             // finalize current slice, start a new one
+            metricStarted = false;
             const sliceLen = (w - sliceWriteStart) / 3;
             if (sliceLen > 0) {
                 out[headerIdx] = sliceLen;
-                if (trackMetrics) /** @type {number[]} */ (metrics).push(sliceMetricStart, len + segLen * t);
+                if (trackMetrics) /** @type {number[]} */ (metrics).push(sliceMetricStart, len + segLen * tMetric);
                 headerIdx = w;
                 out[w]     = 0;
                 out[w + 1] = ringSize;

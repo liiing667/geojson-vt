@@ -290,7 +290,7 @@ test('line metrics survive a length that overflows the Int32 ringSize slot', () 
     const line = {type: 'LineString', coordinates: [[-150, -75], [150, 75]]};
     const index = new GeoJSONVT(line, {maxZoom: 18, extent: 8192, buffer: 2048, tolerance: 6, lineMetrics: true});
     const [a, b] = index.getTile(1, 0, 0).features;
-    assert.equal(a.tags.mapbox_clip_start.toFixed(6), '0.306322');
+    assert.equal(a.tags.mapbox_clip_start.toFixed(6), '0.500000');
     assert.equal(a.tags.mapbox_clip_end.toFixed(6), '0.650000');
     assert.equal(b.tags.mapbox_clip_start.toFixed(6), '0.950000');
     assert.equal(b.tags.mapbox_clip_end.toFixed(6), '1.000000');
