@@ -63,12 +63,18 @@ function addFeature(tile, feature, tolerance, options, z2, tx, ty, extent, Coord
         tile.numPoints++;
         tile.numSimplified++;
 
+        /** @type {import('./internal.d.ts').Tags} */
+        let spTags = null;
+        if (feature.tags) {
+            spTags = {};
+            for (const key in feature.tags) spTags[key] = feature.tags[key];
+        }
         /** @type {TileFeatureSinglePoint} */
         const tileFeature = {
             x: project(x, z2, tx, extent, S, O),
             y: project(y, z2, ty, extent, S, O),
             type: SINGLE_POINT,
-            tags: feature.tags || null
+            tags: spTags
         };
         if (feature.id !== undefined) tileFeature.id = feature.id;
         tile.features.push(tileFeature);
@@ -110,9 +116,16 @@ function addFeature(tile, feature, tolerance, options, z2, tx, ty, extent, Coord
     }
 
     let tags = feature.tags || null;
+    // Always shallow-copy tags so the source GeoJSON properties stay immutable
+    // and adjacent tiles cannot share tag modifications through a common reference.
+    if (tags) {
+        /** @type {Record<string, unknown>} */
+        const copy = {};
+        for (const key in feature.tags) copy[key] = feature.tags[key];
+        tags = copy;
+    }
     if (type === LINE && options.lineMetrics) {
-        tags = {};
-        for (const key in feature.tags) tags[key] = feature.tags[key];
+        tags = tags || {};
         // start/end/size are set together by convert/clip on lineMetrics LINE features
         const start = /** @type {number} */ (feature.start);
         const end = /** @type {number} */ (feature.end);

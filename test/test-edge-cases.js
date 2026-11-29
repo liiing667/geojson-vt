@@ -8,6 +8,61 @@ import {KEEP_Z} from '../src/feature.js';
 
 // Covers reviewer-flagged gaps that none of the existing tests exercise.
 
+test('source GeoJSON properties remain unchanged after line-metrics tile generation', () => {
+    const geojson = {
+        type: 'FeatureCollection',
+        features: [{
+            type: 'Feature',
+            properties: {name: 'Route 1', color: 'red', selected: true},
+            geometry: {
+                type: 'LineString',
+                coordinates: [[-170, 10], [-150, 10], [150, -10], [170, -10]]
+            }
+        }]
+    };
+
+    const srcProps = geojson.features[0].properties;
+    const origKeys = Object.keys(srcProps);
+    const origKeyCount = origKeys.length;
+
+    const vt = new GeoJSONVT(geojson, {
+        lineMetrics: true,
+        maxZoom: 3,
+        indexMaxZoom: 3,
+        indexMaxPoints: 0,
+        buffer: 0
+    });
+
+    const afterKeys = Object.keys(srcProps);
+    assert.deepEqual(afterKeys, origKeys);
+    assert.equal(afterKeys.length, origKeyCount);
+
+    const tileA = vt.getTile(3, 0, 3);
+    const tileB = vt.getTile(3, 1, 3);
+    assert.ok(tileA);
+    assert.ok(tileB);
+
+    const fa = tileA.features.find(f => f.type === 2);
+    const fb = tileB.features.find(f => f.type === 2);
+    assert.ok(fa);
+    assert.ok(fb);
+
+    for (const key of ['name', 'color', 'selected']) {
+        assert.ok(key in fa.tags);
+        assert.ok(key in fb.tags);
+    }
+    for (const key of ['mapbox_clip_start', 'mapbox_clip_end']) {
+        assert.ok(key in fa.tags);
+        assert.ok(key in fb.tags);
+    }
+
+    assert.notEqual(fa.tags, fb.tags);
+
+    fa.tags._test_marker = 'from_tileA';
+    assert.equal(fb.tags._test_marker, undefined);
+    assert.equal(srcProps._test_marker, undefined);
+});
+
 test('Int32 gate boundary: worldSpan == 2^32 falls back to Float64', () => {
     // extent * 2^maxZoom = 4096 * 2^20 = 2^32 exactly; strict `<` => Float64.
     const justOver = new GeoJSONVT({type: 'Point', coordinates: [0, 0]}, {extent: 4096, buffer: 0, maxZoom: 20});
