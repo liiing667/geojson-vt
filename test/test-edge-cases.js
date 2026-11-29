@@ -304,3 +304,121 @@ test('whole-world polygon area does not overflow the Int32 ringSize slot', () =>
     assert.deepEqual(index.getTile(3, 4, 2).features[0].geometry,
         [[[-2048, 10240], [-2048, -2048], [10240, -2048], [10240, 10240], [-2048, 10240]]]);
 });
+
+// ── Feature-order & single-point identity guarantees ──────────────────────
+// Source features: point-a (Point), line-b (LineString), single-point-c (Point), polygon-d (Polygon)
+// All located so they land in the same tile and survive simplification.
+// Requirements:
+//   1. Output feature order == source first-appearance order (row-aligned)
+//   2. Single-point optimization must not lose or rewrite business IDs
+//   3. Public tile types must match source geometry types (Point→1, LineString→2, Polygon→3)
+
+const featureOrderFixture = JSON.parse(readFileSync(
+    new URL('fixtures/feature-order.json', import.meta.url), 'utf-8'));
+
+test('feature-order: source-to-tile row alignment with type and id consistency', () => {
+    const index = new GeoJSONVT(featureOrderFixture, {
+        maxZoom: 14,
+        indexMaxZoom: 5,
+        indexMaxPoints: 200,
+        tolerance: 1
+    });
+
+    const sourceFeatures = featureOrderFixture.features;
+    const expectedSourceNames = sourceFeatures.map(f => f.properties.name);
+    const expectedSourceIds = sourceFeatures.map(f => f.id);
+    const sourceTypeMap = {Point: 1, LineString: 2, Polygon: 3};
+    const expectedTileTypes = sourceFeatures.map(f => sourceTypeMap[f.geometry.type]);
+
+    // Helper: return the names of features present in the tile, in tile order
+    function tileFeatureNames(tile) {
+        return tile.features.map(f => f.tags?.name).filter(Boolean);
+    }
+
+    // Walk every tile and verify that any subset of the source features that appears
+    // does so in source order
+    for (const id in index.tiles) {
+        const t = index.tiles[id];
+        const tile = index.getTile(t.z, t.x, t.y);
+        if (tile.features.length < 2) continue;
+
+        const tileNames = tileFeatureNames(tile);
+        // Filter expected names to only those present in this tile
+        const relevantExpected = expectedSourceNames.filter(n => tileNames.includes(n));
+        assert.deepEqual(tileNames, relevantExpected,
+            `z${t.z}-${t.x}-${t.y}: feature order must match source order`);
+    }
+
+    // Verify the z0 tile has all 4 features with correct types and IDs (row-aligned)
+    const z0 = index.getTile(0, 0, 0);
+    assert.equal(z0.features.length, 4, 'z0 must contain all 4 source features');
+
+    for (let i = 0; i < 4; i++) {
+        const src = sourceFeatures[i];
+        const tileFeat = z0.features[i];
+
+        // Row alignment: same index in source and tile
+        assert.equal(tileFeat.tags?.name, src.properties.name,
+            `row ${i}: feature name must match (source=${src.properties.name}, tile=${tileFeat.tags?.name})`);
+
+        // ID preserved through single-point optimization
+        assert.equal(tileFeat.id, src.id,
+            `row ${i}: id must survive single-point opt (source=${src.id}, tile=${tileFeat.id})`);
+
+        // Public type matches source geometry type
+        assert.equal(tileFeat.type, expectedTileTypes[i],
+            `row ${i}: type must match (source=${src.geometry.type}→${expectedTileTypes[i]}, tile=${tileFeat.type})`);
+    }
+});
+
+test('feature-order: single-point optimization preserves business ids through clipping', () => {
+    // Use deeper tiling so features are clipped across tile boundaries.
+    // The relative order and ids must survive every clip pass.
+    const index = new GeoJSONVT(featureOrderFixture, {
+        maxZoom: 14,
+        indexMaxZoom: 5,
+        indexMaxPoints: 5,  // force splitting so clip is exercised
+        tolerance: 1
+    });
+
+    const expectedSourceNames = featureOrderFixture.features.map(f => f.properties.name);
+
+    for (const id in index.tiles) {
+        const t = index.tiles[id];
+        const tile = index.getTile(t.z, t.x, t.y);
+        if (tile.features.length < 2) continue;
+
+        const tileNames = tile.features.map(f => f.tags?.name).filter(Boolean);
+        const relevantExpected = expectedSourceNames.filter(n => tileNames.includes(n));
+        assert.deepEqual(tileNames, relevantExpected,
+            `z${t.z}-${t.x}-${t.y}: clipped feature order must match source order`);
+
+        for (const tf of tile.features) {
+            if (tf.id == null) continue;
+            const srcFeature = featureOrderFixture.features.find(f => f.id === tf.id);
+            assert.ok(srcFeature, `z${t.z}-${t.x}-${t.y}: feature id '${tf.id}' must exist in source`);
+            assert.equal(tf.id, srcFeature.id,
+                `z${t.z}-${t.x}-${t.y}: feature id '${tf.id}' must match source id '${srcFeature.id}'`);
+        }
+    }
+});
+
+test('feature-order: generateId assigns sequential ids matching source index order', () => {
+    const index = new GeoJSONVT(featureOrderFixture, {
+        maxZoom: 14,
+        indexMaxZoom: 0,
+        indexMaxPoints: 100000,
+        tolerance: 1,
+        generateId: true
+    });
+
+    const z0 = index.getTile(0, 0, 0);
+    assert.equal(z0.features.length, 4);
+
+    for (let i = 0; i < 4; i++) {
+        assert.equal(z0.features[i].id, i,
+            `row ${i}: generateId must assign sequential id matching source index, got ${z0.features[i].id}`);
+        assert.equal(z0.features[i].tags?.name, featureOrderFixture.features[i].properties.name,
+            `row ${i}: feature name must match source`);
+    }
+});

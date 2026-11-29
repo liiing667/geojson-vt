@@ -7,6 +7,10 @@ import {POINT, LINE, POLYGON, SINGLE_POINT} from './feature.js';
 // the Int32 gate passed, or uncentered Float64 source [0,1] otherwise) and projects each coord into the public
 // per-tile extent space. `tolerance` is in storage units at the current zoom (linear; z-slot and POLYGON ringSize
 // were stored sqrt-linear at convert).
+//
+// Features are processed in input order; the output tile preserves the source collection's first-appearance
+// order so that callers can align source and tile feature tables row by row. Single-point features (Point
+// geometries) carry their original business ids through the optimization unchanged.
 
 /** @param {AnyFeature[]} features @param {number} z @param {number} tx @param {number} ty @param {Options} options @returns {Tile} */
 export default function createTile(features, z, tx, ty, options) {

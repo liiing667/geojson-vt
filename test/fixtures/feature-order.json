@@ -1,0 +1,29 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "point-a",
+      "properties": { "name": "point-a" },
+      "geometry": { "type": "Point", "coordinates": [100, 0] }
+    },
+    {
+      "type": "Feature",
+      "id": "line-b",
+      "properties": { "name": "line-b" },
+      "geometry": { "type": "LineString", "coordinates": [[90, -10], [110, 10]] }
+    },
+    {
+      "type": "Feature",
+      "id": "single-point-c",
+      "properties": { "name": "single-point-c" },
+      "geometry": { "type": "Point", "coordinates": [105, 5] }
+    },
+    {
+      "type": "Feature",
+      "id": "polygon-d",
+      "properties": { "name": "polygon-d" },
+      "geometry": { "type": "Polygon", "coordinates": [[[90, -10], [110, -10], [110, 10], [90, 10], [90, -10]]] }
+    }
+  ]
+}

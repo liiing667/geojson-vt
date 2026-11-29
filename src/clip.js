@@ -14,6 +14,10 @@ import {createFeature, POINT, LINE, POLYGON, SINGLE_POINT, KEEP_Z} from './featu
  *         originShift). Same scale as feature coords.
  * axis: 0 for x, 1 for y
  * minAll, maxAll: storage-space bbox bounds across all features
+ *
+ * The function preserves the relative order of features from the input array.
+ * Single-point features (Point geometries) pass through with their business
+ * ids intact — the optimization never loses or rewrites a feature id.
  */
 /** @param {AnyFeature[]} features @param {number} k1 @param {number} k2 @param {0|1} axis @param {number} minAll @param {number} maxAll @param {Options} options @returns {AnyFeature[]|null} */
 export default function clip(features, k1, k2, axis, minAll, maxAll, options) {
